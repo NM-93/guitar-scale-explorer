@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Guitar Scale Explorer</title>
+<style>
+  body { margin:0; padding:32px 16px; background:#0f1115; display:flex; justify-content:center; }
+  .gse-root { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color:#e5e7eb; max-width: 1080px; width:100%; }
+  .gse-title { font-size: 1.5rem; font-weight:700; margin-bottom: 2px; color:#f9fafb; }
+  .gse-sub { font-size:0.9rem; color:#9ca3af; margin-bottom:20px; }
+  .gse-controls { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:14px; align-items:flex-end; }
+  .gse-field { display:flex; flex-direction:column; gap:5px; font-size:0.72rem; font-weight:700; color:#9ca3af; text-transform:uppercase; letter-spacing:0.04em; }
+  .gse-field select, .gse-field input[type=range] { font-size:0.92rem; padding:7px 9px; border-radius:9px; border:1px solid #374151; background:#1f2937; font-weight:500; color:#f3f4f6; }
+  .gse-rangeval { font-weight:700; color:#f3f4f6; text-transform:none; letter-spacing:0; font-size:0.82rem; }
+  .gse-legend { display:flex; gap:18px; margin-bottom:14px; font-size:0.8rem; color:#9ca3af; align-items:center; flex-wrap:wrap; }
+  .gse-dotswatch { width:14px; height:14px; border-radius:50%; display:inline-block; margin-right:6px; vertical-align:middle; }
+  .gse-echoswatch { width:14px; height:14px; border-radius:50%; display:inline-block; margin-right:6px; vertical-align:middle; background:#2dd4bf; outline:2px dashed rgba(255,255,255,0.7); outline-offset:2px; }
+  .gse-neck-wrap { background:linear-gradient(180deg,#4a2f22,#37200f); border-radius:16px; padding:22px 16px 10px; box-shadow: 0 10px 28px rgba(0,0,0,0.5); overflow-x:auto; }
+  .gse-grid { display:grid; grid-template-columns: 44px 46px repeat(21, minmax(30px,1fr)); min-width:980px; }
+  .gse-fretnum { text-align:center; font-size:0.66rem; color:#d6c3ad; padding-bottom:7px; }
+  .gse-slabel { display:flex; align-items:center; justify-content:center; font-size:0.8rem; font-weight:700; color:#f3e9dc; }
+  .gse-cell { position:relative; height:42px; border-right:1px solid rgba(255,255,255,0.25); display:flex; align-items:center; justify-content:center; }
+  .gse-cell.nut { border-right:3px solid #f3e9dc; }
+  .gse-cell::before { content:''; position:absolute; left:0; right:0; top:50%; height:2px; background:rgba(214,195,168,0.5); transform:translateY(-50%); z-index:0; }
+  .gse-dot { position:relative; z-index:1; width:23px; height:23px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:0.6rem; font-weight:700; color:#0b1220; box-shadow:0 2px 5px rgba(0,0,0,0.4); }
+  .gse-dot.scale { background:#2dd4bf; }
+  .gse-dot.root { background:#fb923c; width:27px; height:27px; font-size:0.65rem; font-weight:800; box-shadow:0 0 0 2px rgba(255,255,255,0.35), 0 2px 5px rgba(0,0,0,0.4); }
+  .gse-dot.echo { outline:2px dashed rgba(255,255,255,0.75); outline-offset:2px; }
+  .gse-inlaycell { display:flex; align-items:center; justify-content:center; height:16px; }
+  .gse-inlaydot { width:7px; height:7px; border-radius:50%; background:rgba(214,195,168,0.55); }
+  .gse-footnote { font-size:0.78rem; color:#9ca3af; margin-top:16px; line-height:1.5; }
+</style>
+</head>
+<body>
+<div class="gse-root">
+  <div class="gse-title">Guitar Scale Explorer</div>
+  <div class="gse-sub">Pick a key and scale — see it mapped across the neck. Numbers are scale degrees; the root is labeled by note name.</div>
+
+  <div class="gse-controls">
+    <div class="gse-field">Key<select id="gseRoot"></select></div>
+    <div class="gse-field">Scale<select id="gseScale"></select></div>
+    <div class="gse-field">Pattern view
+      <select id="gseView">
+        <option value="full">Full neck</option>
+        <option value="single">Single string (horizontal)</option>
+        <option value="window">Position window (diagonal box)</option>
+        <option value="octave">Position + octave shift</option>
+      </select>
+    </div>
+    <div class="gse-field" id="gseExtraWrap" style="display:none;"></div>
+  </div>
+
+  <div class="gse-legend">
+    <span><span class="gse-dotswatch" style="background:#fb923c;"></span>Root note</span>
+    <span><span class="gse-dotswatch" style="background:#2dd4bf;"></span>Scale degree</span>
+    <span><span class="gse-echoswatch"></span>Same shape, repeated 2 strings up</span>
+  </div>
+
+  <div class="gse-neck-wrap">
+    <div class="gse-grid" id="gseGrid"></div>
+  </div>
+
+  <div class="gse-footnote" id="gseFootnote"></div>
+</div>
+
+<script>
+(function(){
+  const NOTE_NAMES = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+  const STRINGS = [
+    {label:'e', pc:4},
+    {label:'B', pc:11},
+    {label:'G', pc:7},
+    {label:'D', pc:2},
+    {label:'A', pc:9},
+    {label:'E', pc:4}
+  ];
+  const FRETS = 21;
+  const MARKER_FRETS = {3:'single',5:'single',7:'single',9:'single',12:'double',15:'single',17:'single',19:'single',21:'single'};
+
+  const SCALES = {
+    'Minor Pentatonic': [0,3,5,7,10],
+    'Major Pentatonic': [0,2,4,7,9],
+    'Major (Ionian)': [0,2,4,5,7,9,11],
+    'Natural Minor (Aeolian)': [0,2,3,5,7,8,10],
+    'Blues': [0,3,5,6,7,10],
+    'Harmonic Minor': [0,2,3,5,7,8,11],
+    'Phrygian Dominant': [0,1,4,5,7,8,10],
+    'Whole Tone': [0,2,4,6,8,10],
+    'Diminished (Whole-Half)': [0,2,3,5,6,8,9,11],
+    'Blues + Harmonic Minor': [0,2,3,5,6,7,8,10,11]
+  };
+
+  const rootSel = document.getElementById('gseRoot');
+  const scaleSel = document.getElementById('gseScale');
+  const viewSel = document.getElementById('gseView');
+  const extraWrap = document.getElementById('gseExtraWrap');
+  const grid = document.getElementById('gseGrid');
+  const footnote = document.getElementById('gseFootnote');
+
+  NOTE_NAMES.forEach((n,i)=>{
+    const o=document.createElement('option'); o.value=i; o.textContent=n; rootSel.appendChild(o);
+  });
+  Object.keys(SCALES).forEach(name=>{
+    const o=document.createElement('option'); o.value=name; o.textContent=name; scaleSel.appendChild(o);
+  });
+  rootSel.value = 0;
+  scaleSel.value = 'Minor Pentatonic';
+
+  let stringSel, windowInput;
+
+  function buildExtraControls(){
+    extraWrap.innerHTML = '';
+    const view = viewSel.value;
+    if(view === 'single'){
+      extraWrap.style.display = 'flex';
+      const lbl = document.createElement('div'); lbl.textContent='String';
+      const sel = document.createElement('select');
+      ['1 (high e)','2 (B)','3 (G)','4 (D)','5 (A)','6 (low E)'].forEach((n,i)=>{
+        const o=document.createElement('option'); o.value=i; o.textContent=n; sel.appendChild(o);
+      });
+      sel.addEventListener('change', render);
+      extraWrap.appendChild(lbl); extraWrap.appendChild(sel);
+      stringSel = sel;
+    } else if(view === 'window' || view === 'octave'){
+      extraWrap.style.display = 'flex';
+      const lbl = document.createElement('div');
+      const val = document.createElement('span'); val.className='gse-rangeval';
+      const range = document.createElement('input'); range.type='range'; range.min=0; range.value=0;
+      if(view === 'window'){
+        range.max = FRETS-4;
+        val.textContent = 'Frets 0–4';
+        range.addEventListener('input', ()=>{
+          const s=parseInt(range.value);
+          val.textContent = 'Frets '+Math.max(0,s-1)+'–'+(s+4);
+          render();
+        });
+      } else {
+        range.max = FRETS-9;
+        val.textContent = 'E/A 0–4 · D/G 1–6 · B/e 4–9';
+        range.addEventListener('input', ()=>{
+          const s=parseInt(range.value);
+          val.textContent = 'E/A '+Math.max(0,s-1)+'–'+(s+4)+' · D/G '+Math.max(0,s+1)+'–'+(s+6)+' · B/e '+Math.max(0,s+4)+'–'+(s+9);
+          render();
+        });
+      }
+      lbl.appendChild(document.createTextNode('Start fret ')); lbl.appendChild(val);
+      extraWrap.appendChild(lbl); extraWrap.appendChild(range);
+      windowInput = range;
+    } else {
+      extraWrap.style.display = 'none';
+    }
+  }
+
+  function render(){
+    const root = parseInt(rootSel.value);
+    const scaleName = scaleSel.value;
+    const intervals = SCALES[scaleName];
+    const scaleMap = new Map();
+    intervals.forEach((iv, idx) => { scaleMap.set((root+iv)%12, idx+1); });
+    const view = viewSel.value;
+
+    let rows = '';
+    rows += '<div class="gse-fretnum"></div><div class="gse-fretnum">0</div>';
+    for(let f=1; f<=FRETS; f++){ rows += '<div class="gse-fretnum">'+f+'</div>'; }
+
+    STRINGS.forEach((str, sIdx)=>{
+      rows += '<div class="gse-slabel">'+str.label+'</div>';
+      for(let f=0; f<=FRETS; f++){
+        const pc = (str.pc + f) % 12;
+        const inScale = scaleMap.has(pc);
+        const degree = scaleMap.get(pc);
+        const isRoot = degree === 1;
+        let show = inScale;
+        let isEcho = false;
+        if(view === 'single'){
+          const chosenString = stringSel ? parseInt(stringSel.value) : 0;
+          if(sIdx !== chosenString){ show = false; }
+        } else if(view === 'window'){
+          const start = windowInput ? parseInt(windowInput.value) : 0;
+          const lo = Math.max(0, start-1);
+          if(f < lo || f > start+4){ show = false; }
+        } else if(view === 'octave'){
+          const start = windowInput ? parseInt(windowInput.value) : 0;
+          // Real guitar tuning geometry: the same shape repeats every 2 strings,
+          // shifted +2 frets normally, or +3 frets when the jump crosses the
+          // G-B string pair (the one major-3rd interval in standard tuning).
+          // Groups: (low E, A) offset 0 -> (D, G) offset +2 -> (B, high e) offset +5.
+          let groupOffset = 0;
+          if(sIdx === 3 || sIdx === 2){ groupOffset = 2; }
+          else if(sIdx === 1 || sIdx === 0){ groupOffset = 5; }
+          const lo = Math.max(0, start + groupOffset - 1);
+          const hi = start + groupOffset + 4;
+          show = inScale && f >= lo && f <= hi;
+          isEcho = groupOffset > 0;
+        }
+        let dot = '';
+        if(show){
+          dot = '<div class="gse-dot '+(isRoot?'root':'scale')+(isEcho?' echo':'')+'">'+(isRoot ? NOTE_NAMES[pc] : degree)+'</div>';
+        }
+        rows += '<div class="gse-cell'+(f===0?' nut':'')+'">'+dot+'</div>';
+      }
+    });
+
+    rows += '<div class="gse-fretnum"></div><div class="gse-fretnum"></div>';
+    for(let f=1; f<=FRETS; f++){
+      const m = MARKER_FRETS[f];
+      let inner = '';
+      if(m === 'single'){ inner = '<span class="gse-inlaydot"></span>'; }
+      else if(m === 'double'){ inner = '<span class="gse-inlaydot" style="margin-right:6px;"></span><span class="gse-inlaydot"></span>'; }
+      rows += '<div class="gse-inlaycell">'+inner+'</div>';
+    }
+
+    grid.innerHTML = rows;
+    let note = 'Now showing: ' + NOTE_NAMES[root] + ' ' + scaleName + '.';
+    if(view === 'octave'){ note += ' Dashed-ring dots are the identical shape repeated 2 strings up: shift 2 frets for the E/A → D/G jump, then 3 more frets for the D/G → B/e jump, since crossing the G–B pair is a major 3rd instead of a perfect 4th.'; }
+    footnote.textContent = note;
+  }
+
+  rootSel.addEventListener('change', render);
+  scaleSel.addEventListener('change', render);
+  viewSel.addEventListener('change', ()=>{ buildExtraControls(); render(); });
+
+  buildExtraControls();
+  render();
+})();
+</script>
+</body>
+</html>
