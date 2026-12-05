@@ -11,7 +11,7 @@
   .gse-sub { font-size:0.9rem; color:#9ca3af; margin-bottom:20px; }
   .gse-controls { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:14px; align-items:flex-end; }
   .gse-field { display:flex; flex-direction:column; gap:5px; font-size:0.72rem; font-weight:700; color:#9ca3af; text-transform:uppercase; letter-spacing:0.04em; }
-  .gse-field select, .gse-field input[type=range] { font-size:0.92rem; padding:7px 9px; border-radius:9px; border:1px solid #374151; background:#1f2937; font-weight:500; color:#f3f4f6; }
+  .gse-field select, .gse-field input[type=range] { box-sizing:border-box; font-size:0.92rem; padding:7px 9px; border-radius:9px; border:1px solid #374151; background:#1f2937; font-weight:500; color:#f3f4f6; }
   .gse-rangeval { font-weight:700; color:#f3f4f6; text-transform:none; letter-spacing:0; font-size:0.82rem; }
   .gse-legend { display:flex; gap:18px; margin-bottom:14px; font-size:0.8rem; color:#9ca3af; align-items:center; flex-wrap:wrap; }
   .gse-dotswatch { width:14px; height:14px; border-radius:50%; display:inline-block; margin-right:6px; vertical-align:middle; }
@@ -29,6 +29,25 @@
   .gse-dot.echo { outline:2px dashed rgba(255,255,255,0.75); outline-offset:2px; }
   .gse-inlaycell { display:flex; align-items:center; justify-content:center; height:16px; }
   .gse-inlaydot { width:7px; height:7px; border-radius:50%; background:rgba(214,195,168,0.55); }
+  /* Vertical neck (phones) */
+  .gse-grid.vertical { grid-template-columns: 30px repeat(6, 1fr) 22px; min-width:0; max-width:420px; margin:0 auto; }
+  .gse-vcell { position:relative; height:40px; border-bottom:1px solid rgba(255,255,255,0.25); display:flex; align-items:center; justify-content:center; }
+  .gse-vcell.nut { border-bottom:3px solid #f3e9dc; }
+  .gse-vcell::before { content:''; position:absolute; top:0; bottom:0; left:50%; width:2px; background:rgba(214,195,168,0.5); transform:translateX(-50%); z-index:0; }
+  .gse-vfretnum { display:flex; align-items:center; justify-content:center; font-size:0.66rem; color:#d6c3ad; }
+  .gse-vlabel { text-align:center; font-size:0.8rem; font-weight:700; color:#f3e9dc; padding-bottom:6px; }
+  .gse-vinlay { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; }
+  @media (max-width: 700px) {
+    body { padding:20px 12px; }
+    .gse-title { font-size:1.3rem; }
+    .gse-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; }
+    .gse-field { min-width:0; }
+    .gse-field select { width:100%; }
+    #gseExtraWrap { grid-column: 1 / -1; }
+    #gseExtraWrap input[type=range] { width:100%; }
+    .gse-legend { gap:10px 16px; font-size:0.75rem; }
+    .gse-neck-wrap { padding:14px 8px 10px; overflow-x:visible; }
+  }
   .gse-footnote { font-size:0.78rem; color:#9ca3af; margin-top:16px; line-height:1.5; }
 </style>
 </head>
@@ -40,7 +59,7 @@
   <div class="gse-controls">
     <div class="gse-field">Key<select id="gseRoot"></select></div>
     <div class="gse-field">Scale<select id="gseScale"></select></div>
-    <div class="gse-field">Pattern view
+    <div class="gse-field" style="grid-column:1 / -1;">Pattern view
       <select id="gseView">
         <option value="full">Full neck</option>
         <option value="single">Single string (horizontal)</option>
@@ -76,6 +95,7 @@
     {label:'E', pc:4}
   ];
   const FRETS = 21;
+  const VERTICAL_MQ = window.matchMedia('(max-width: 700px)');
   const MARKER_FRETS = {3:'single',5:'single',7:'single',9:'single',12:'double',15:'single',17:'single',19:'single',21:'single'};
 
   const SCALES = {
@@ -160,55 +180,76 @@
     intervals.forEach((iv, idx) => { scaleMap.set((root+iv)%12, idx+1); });
     const view = viewSel.value;
 
-    let rows = '';
-    rows += '<div class="gse-fretnum"></div><div class="gse-fretnum">0</div>';
-    for(let f=1; f<=FRETS; f++){ rows += '<div class="gse-fretnum">'+f+'</div>'; }
-
-    STRINGS.forEach((str, sIdx)=>{
-      rows += '<div class="gse-slabel">'+str.label+'</div>';
-      for(let f=0; f<=FRETS; f++){
-        const pc = (str.pc + f) % 12;
-        const inScale = scaleMap.has(pc);
-        const degree = scaleMap.get(pc);
-        const isRoot = degree === 1;
-        let show = inScale;
-        let isEcho = false;
-        if(view === 'single'){
-          const chosenString = stringSel ? parseInt(stringSel.value) : 0;
-          if(sIdx !== chosenString){ show = false; }
-        } else if(view === 'window'){
-          const start = windowInput ? parseInt(windowInput.value) : 0;
-          const lo = Math.max(0, start-1);
-          if(f < lo || f > start+4){ show = false; }
-        } else if(view === 'octave'){
-          const start = windowInput ? parseInt(windowInput.value) : 0;
-          // Real guitar tuning geometry: the same shape repeats every 2 strings,
-          // shifted +2 frets normally, or +3 frets when the jump crosses the
-          // G-B string pair (the one major-3rd interval in standard tuning).
-          // Groups: (low E, A) offset 0 -> (D, G) offset +2 -> (B, high e) offset +5.
-          let groupOffset = 0;
-          if(sIdx === 3 || sIdx === 2){ groupOffset = 2; }
-          else if(sIdx === 1 || sIdx === 0){ groupOffset = 5; }
-          const lo = Math.max(0, start + groupOffset - 1);
-          const hi = start + groupOffset + 4;
-          show = inScale && f >= lo && f <= hi;
-          isEcho = groupOffset > 0;
-        }
-        let dot = '';
-        if(show){
-          dot = '<div class="gse-dot '+(isRoot?'root':'scale')+(isEcho?' echo':'')+'">'+(isRoot ? NOTE_NAMES[pc] : degree)+'</div>';
-        }
-        rows += '<div class="gse-cell'+(f===0?' nut':'')+'">'+dot+'</div>';
+    function dotHtml(sIdx, f){
+      const str = STRINGS[sIdx];
+      const pc = (str.pc + f) % 12;
+      const inScale = scaleMap.has(pc);
+      const degree = scaleMap.get(pc);
+      const isRoot = degree === 1;
+      let show = inScale;
+      let isEcho = false;
+      if(view === 'single'){
+        const chosenString = stringSel ? parseInt(stringSel.value) : 0;
+        if(sIdx !== chosenString){ show = false; }
+      } else if(view === 'window'){
+        const start = windowInput ? parseInt(windowInput.value) : 0;
+        const lo = Math.max(0, start-1);
+        if(f < lo || f > start+4){ show = false; }
+      } else if(view === 'octave'){
+        const start = windowInput ? parseInt(windowInput.value) : 0;
+        // Real guitar tuning geometry: the same shape repeats every 2 strings,
+        // shifted +2 frets normally, or +3 frets when the jump crosses the
+        // G-B string pair (the one major-3rd interval in standard tuning).
+        // Groups: (low E, A) offset 0 -> (D, G) offset +2 -> (B, high e) offset +5.
+        let groupOffset = 0;
+        if(sIdx === 3 || sIdx === 2){ groupOffset = 2; }
+        else if(sIdx === 1 || sIdx === 0){ groupOffset = 5; }
+        const lo = Math.max(0, start + groupOffset - 1);
+        const hi = start + groupOffset + 4;
+        show = inScale && f >= lo && f <= hi;
+        isEcho = groupOffset > 0;
       }
-    });
+      if(!show) return '';
+      return '<div class="gse-dot '+(isRoot?'root':'scale')+(isEcho?' echo':'')+'">'+(isRoot ? NOTE_NAMES[pc] : degree)+'</div>';
+    }
 
-    rows += '<div class="gse-fretnum"></div><div class="gse-fretnum"></div>';
-    for(let f=1; f<=FRETS; f++){
+    function inlayHtml(f){
       const m = MARKER_FRETS[f];
-      let inner = '';
-      if(m === 'single'){ inner = '<span class="gse-inlaydot"></span>'; }
-      else if(m === 'double'){ inner = '<span class="gse-inlaydot" style="margin-right:6px;"></span><span class="gse-inlaydot"></span>'; }
-      rows += '<div class="gse-inlaycell">'+inner+'</div>';
+      if(m === 'single') return '<span class="gse-inlaydot"></span>';
+      if(m === 'double') return '<span class="gse-inlaydot"></span><span class="gse-inlaydot"></span>';
+      return '';
+    }
+
+    let rows = '';
+    const vertical = VERTICAL_MQ.matches;
+    grid.classList.toggle('vertical', vertical);
+
+    if(vertical){
+      // Strings as columns (low E on the left, like a chord chart), frets as rows.
+      const order = [5,4,3,2,1,0];
+      rows += '<div></div>';
+      order.forEach(sIdx => { rows += '<div class="gse-vlabel">'+STRINGS[sIdx].label+'</div>'; });
+      rows += '<div></div>';
+      for(let f=0; f<=FRETS; f++){
+        rows += '<div class="gse-vfretnum">'+f+'</div>';
+        order.forEach(sIdx => {
+          rows += '<div class="gse-vcell'+(f===0?' nut':'')+'">'+dotHtml(sIdx, f)+'</div>';
+        });
+        rows += '<div class="gse-vinlay">'+(f>0 ? inlayHtml(f) : '')+'</div>';
+      }
+    } else {
+      rows += '<div class="gse-fretnum"></div><div class="gse-fretnum">0</div>';
+      for(let f=1; f<=FRETS; f++){ rows += '<div class="gse-fretnum">'+f+'</div>'; }
+      STRINGS.forEach((str, sIdx)=>{
+        rows += '<div class="gse-slabel">'+str.label+'</div>';
+        for(let f=0; f<=FRETS; f++){
+          rows += '<div class="gse-cell'+(f===0?' nut':'')+'">'+dotHtml(sIdx, f)+'</div>';
+        }
+      });
+      rows += '<div class="gse-fretnum"></div><div class="gse-fretnum"></div>';
+      for(let f=1; f<=FRETS; f++){
+        rows += '<div class="gse-inlaycell" style="gap:6px;">'+inlayHtml(f)+'</div>';
+      }
     }
 
     grid.innerHTML = rows;
@@ -220,6 +261,8 @@
   rootSel.addEventListener('change', render);
   scaleSel.addEventListener('change', render);
   viewSel.addEventListener('change', ()=>{ buildExtraControls(); render(); });
+
+  VERTICAL_MQ.addEventListener('change', render);
 
   buildExtraControls();
   render();
